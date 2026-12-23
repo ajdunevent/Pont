@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Pont
+Comment=Use Proton Mail in IMAP and SMTP mail clients
+Exec=pont
+Icon=net.dunevent.Pont
+Terminal=false
+Categories=Network;Email;
+Keywords=Proton;ProtonMail;IMAP;SMTP;Bridge;
+StartupNotify=true
+DBusActivatable=true
+X-Purism-FormFactor=Workstation;Mobile;

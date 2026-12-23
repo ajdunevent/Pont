@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/net/dunevent/Pont">
+    <file>net.dunevent.Pont.metainfo.xml</file>
+  </gresource>
+</gresources>

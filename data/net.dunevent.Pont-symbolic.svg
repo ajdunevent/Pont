@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Filled shapes only: GTK recolours fills, not strokes. The lower
+       folds of the full icon are left out; at 16 px they only add noise. -->
+  <g fill="#2e3436">
+    <!-- Towers -->
+    <rect x="2" y="1" width="1.5" height="14" rx=".5"/>
+    <rect x="12.5" y="1" width="1.5" height="14" rx=".5"/>
+    <!-- Deck -->
+    <rect x="0" y="10" width="16" height="1.5"/>
+    <!-- Beam and flap: the envelope between the towers -->
+    <rect x="3.5" y="1.6" width="9" height=".6"/>
+    <path d="M3.5 1.8 L7 6 Q8 7.2 9 6 L12.5 1.8 V3.3 L9 7.5 Q8 8.7 7 7.5 L3.5 3.3 Z"/>
+    <!-- Outer cables, sagging as in the full icon -->
+    <path d="M0 5.1 Q1.2 4.4 2 1.8 V3.3 Q1.2 5.9 0 6.6 Z"/>
+    <path d="M16 5.1 Q14.8 4.4 14 1.8 V3.3 Q14.8 5.9 16 6.6 Z"/>
+  </g>
+</svg>

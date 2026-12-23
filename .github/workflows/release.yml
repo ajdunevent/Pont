@@ -1,0 +1,54 @@
+name: Release
+
+# The FrogPak releaser (https://github.com/FrogPak/releaser) builds x86_64 and aarch64 Flatpak
+# bundles. A push to main whose newest metainfo <release> has no tag yet creates that tag and a
+# GitHub release carrying the bundles; any other push or pull request runs the checks only.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # Pont pins Proton's TLS keys from its copy of Bridge's list. If Bridge's
+  # list has changed, nothing is built or released until the copy is
+  # updated with build-aux/update-bridge-pins.sh and the change reviewed.
+  bridge-pins:
+    name: Bridge's pinned keys are current
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the pins with Bridge's
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/upstream.go" \
+            https://raw.githubusercontent.com/ProtonMail/proton-bridge/master/internal/dialer/dialer_pinning.go
+          pins() { grep -o 'pin-sha256="[^"]*"' "$1" | sort; }
+          if ! diff <(pins third_party/proton-bridge/dialer_pinning.go) <(pins "$RUNNER_TEMP/upstream.go"); then
+            echo "::error::Bridge's pinned keys changed. Run build-aux/update-bridge-pins.sh, review the diff, and commit."
+            exit 1
+          fi
+
+  release:
+    needs: bridge-pins
+    uses: FrogPak/releaser/.github/workflows/release.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+    with:
+      create-tags: false
+      # The Cargo version must equal the metainfo release; the first match
+      # is the [package] version.
+      version-files: |
+        Cargo.toml: version = "(.+)"
+      # Ponds updated at once after a release, one owner/repository per line. Without the
+      # POND_TOKEN secret they pick the release up at their next scheduled check.
+      ponds: |
+        ajdunevent/AJHub
+    secrets:
+      POND_TOKEN: ${{ secrets.POND_TOKEN }}

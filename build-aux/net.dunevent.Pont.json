@@ -1,0 +1,55 @@
+{
+  "id": "net.dunevent.Pont",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "command": "pont",
+  "finish-args": [
+    "--share=network",
+    "--share=ipc",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=dri"
+  ],
+  "modules": [
+    {
+      "name": "pont",
+      "buildsystem": "simple",
+      "build-options": {
+        "append-path": "/usr/lib/sdk/rust-stable/bin",
+        "env": {
+          "CARGO_HOME": "/run/build/pont/cargo"
+        }
+      },
+      "build-commands": [
+        "cargo --offline build --release --locked",
+        "install -Dm755 target/release/pont /app/bin/pont",
+        "install -Dm755 target/release/pontd /app/bin/pontd",
+        "install -Dm644 data/net.dunevent.Pont.desktop /app/share/applications/net.dunevent.Pont.desktop",
+        "install -Dm644 data/net.dunevent.Pont.metainfo.xml /app/share/metainfo/net.dunevent.Pont.metainfo.xml",
+        "install -Dm644 data/net.dunevent.Pont.svg /app/share/icons/hicolor/scalable/apps/net.dunevent.Pont.svg",
+        "install -Dm644 data/net.dunevent.Pont-symbolic.svg /app/share/icons/hicolor/symbolic/apps/net.dunevent.Pont-symbolic.svg",
+        "install -Dm644 data/net.dunevent.Pont.service /app/share/dbus-1/services/net.dunevent.Pont.service",
+        "install -Dm644 data/net.dunevent.Pont.Daemon.service /app/share/dbus-1/services/net.dunevent.Pont.Daemon.service"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": "..",
+          "skip": [
+            "target",
+            "target-fp",
+            ".flatpak",
+            ".flatpak-builder",
+            "dist",
+            "build-aux"
+          ]
+        },
+        "cargo-sources.json"
+      ]
+    }
+  ]
+}

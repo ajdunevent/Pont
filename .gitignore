@@ -1,0 +1,9 @@
+/target
+# The first design notes, kept locally only.
+/docs/spec.md
+/.flatpak-builder
+# build-aux/dev.sh output.
+/.flatpak
+/dist
+# The local list of folders kept out of Nextcloud sync.
+/.no-sync

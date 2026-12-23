@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=net.dunevent.Pont.Daemon
+Exec=/app/bin/pontd

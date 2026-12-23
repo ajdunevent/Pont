@@ -1,0 +1,22 @@
+# Checks Cargo.lock against the RustSec advisory database: on every push, and
+# weekly, since advisories appear without any change here. Known advisories
+# Pont cannot fix are listed in .cargo/audit.toml.
+name: Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 14 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit

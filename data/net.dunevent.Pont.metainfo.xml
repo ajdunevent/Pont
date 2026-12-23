@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright 2026 Pont Contributors -->
+<component type="desktop-application">
+  <id>net.dunevent.Pont</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Pont</name>
+  <summary>Send and receive Proton Mail in the app you already use</summary>
+  <developer id="net.dunevent">
+    <name>Pont Contributors</name>
+  </developer>
+
+  <description>
+    <p>
+      Pont lets any mail app that speaks IMAP and SMTP read and send your
+      Proton Mail, with its end-to-end encryption intact. Sign in once,
+      copy the settings into your mail app, and your Proton mail shows up
+      beside your other accounts.
+    </p>
+    <p>
+      It is made for phones as much as desktops: light enough to run all
+      the time on a Linux phone, and laid out for a small screen.
+    </p>
+    <ul>
+      <li>Your mail is decrypted on your own device, never by anyone else</li>
+      <li>Read, send, reply, forward, star, move, label, and delete</li>
+      <li>Drafts, Sent, Archive, Spam, Trash, folders, and labels all appear</li>
+      <li>Mail encrypted to a key Proton does not hold is passed on for your mail app to open</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">net.dunevent.Pont.desktop</launchable>
+
+  <url type="homepage">https://dev.dunevent.net/aj/Pont</url>
+  <url type="bugtracker">https://dev.dunevent.net/aj/Pont/issues</url>
+  <url type="vcs-browser">https://dev.dunevent.net/aj/Pont</url>
+  <url type="donation">https://dunevent.net/donate</url>
+  <update_contact>aj@dunevent.net</update_contact>
+
+  <content_rating type="oars-1.1"/>
+
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+
+  <!-- From the icon's palette. -->
+  <branding>
+    <color type="primary" scheme_preference="light">#8fd3c9</color>
+    <color type="primary" scheme_preference="dark">#1d6f66</color>
+  </branding>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Pont's status, settings and accounts, on a phone</caption>
+      <image>https://dev.dunevent.net/aj/Pont/raw/branch/main/data/screenshots/main.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>One account's mail client settings, on a phone</caption>
+      <image>https://dev.dunevent.net/aj/Pont/raw/branch/main/data/screenshots/account.png</image>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="0.1.0" date="2026-12-23">
+      <description>
+        <p>First release. Read and send Proton Mail from any IMAP and SMTP mail app, with folders, labels, and end-to-end encryption.</p>
+      </description>
+    </release>
+  </releases>
+</component>
