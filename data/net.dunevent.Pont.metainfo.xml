@@ -67,6 +67,11 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.1" date="2026-12-25">
+      <description>
+        <p>After an update, Pont's background service now restarts as the new version by itself, waiting until no mail app is sending or syncing.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-23">
       <description>
         <p>First release. Read and send Proton Mail from any IMAP and SMTP mail app, with folders, labels, and end-to-end encryption.</p>

@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod api;
+pub mod busy;
 pub mod daemon;
 pub mod dbus;
 pub mod identity;
@@ -21,6 +22,7 @@ pub mod status;
 pub mod store;
 pub mod sync;
 pub mod tls;
+pub mod update;
 
 /// Proton rejects product names it does not know (error 2064). Pont must
 /// not claim a Proton app's identity (Bridge's is "<os>-bridge@<version>"),

@@ -203,6 +203,19 @@ impl DaemonInterface {
         self.0.quit.notify_one();
     }
 
+    /// pontd's own version, so a window from a newer version can replace it.
+    fn get_version(&self) -> &'static str {
+        env!("CARGO_PKG_VERSION")
+    }
+
+    /// Hands over to the installed version once no mail app is sending or
+    /// syncing. The window calls this on finding pontd from an older version.
+    fn replace_when_idle(&self) {
+        // zbus runs this outside tokio, where spawning a task would panic.
+        let _tokio = self.1.enter();
+        crate::update::replace_when_idle(self.0.clone());
+    }
+
     #[zbus(signal)]
     async fn accounts_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
@@ -274,25 +287,31 @@ impl AccountInterface {
 }
 
 /// Claims the bus name and serves the interface. Fails with
-/// `AlreadyRunning` if another pontd has the name.
-pub async fn serve(daemon: Arc<Daemon>) -> Result<zbus::Connection> {
+/// `AlreadyRunning` if another pontd has the name, unless `replace` and that
+/// pontd allows replacement, as every version since 0.1.1 does.
+pub async fn serve(daemon: Arc<Daemon>, replace: bool) -> Result<zbus::Connection> {
     let handle = tokio::runtime::Handle::current();
     let connection = zbus::connection::Builder::session()?
         .serve_at(DAEMON_PATH, DaemonInterface(daemon.clone(), handle))?
         .build()
         .await?;
-    let reply = connection
-        .request_name_with_flags(BUS_NAME, fdo::RequestNameFlags::DoNotQueue.into())
-        .await;
+    let bus = fdo::DBusProxy::new(&connection).await?;
+    // Subscribed before claiming, so a replacement cannot slip in between.
+    let lost = bus.receive_name_lost_with_args(&[(0, BUS_NAME)]).await?;
+    let mut flags = fdo::RequestNameFlags::DoNotQueue | fdo::RequestNameFlags::AllowReplacement;
+    if replace {
+        flags |= fdo::RequestNameFlags::ReplaceExisting;
+    }
+    let reply = connection.request_name_with_flags(BUS_NAME, flags).await;
     match reply {
         Ok(fdo::RequestNameReply::PrimaryOwner) => {}
         Ok(_) | Err(zbus::Error::NameTaken) => return Err(AlreadyRunning.into()),
         Err(e) => return Err(e.into()),
     }
+    tokio::spawn(quit_when_replaced(daemon.clone(), lost));
     tokio::spawn(follow(daemon.clone(), connection.clone()));
     // Known before serve returns, so pontd's notifications can tell
     // whether the window already shows a problem.
-    let bus = fdo::DBusProxy::new(&connection).await?;
     // Subscribing before asking avoids missing a change in between.
     let owners = bus
         .receive_name_owner_changed_with_args(&[(0, WINDOW_NAME)])
@@ -301,6 +320,14 @@ pub async fn serve(daemon: Arc<Daemon>) -> Result<zbus::Connection> {
     daemon.set_window_open(bus.name_has_owner(name).await.unwrap_or(true));
     tokio::spawn(stop_when_unneeded(daemon, owners));
     Ok(connection)
+}
+
+/// A newer pontd took the bus name; this one shuts down so it can start.
+async fn quit_when_replaced(daemon: Arc<Daemon>, mut lost: fdo::NameLostStream) {
+    if lost.next().await.is_some() {
+        crate::log!("A newer pontd took over; quitting.");
+        daemon.quit.notify_one();
+    }
 }
 
 /// The window's bus name, owned while it runs.
@@ -447,6 +474,10 @@ pub trait DaemonClient {
     fn set_settings(&self, changes: HashMap<&str, Value<'_>>) -> zbus::Result<()>;
     fn set_ports(&self, auto: bool, imap: u16, smtp: u16) -> zbus::Result<()>;
     fn quit(&self) -> zbus::Result<()>;
+    /// Missing before 0.1.1.
+    fn get_version(&self) -> zbus::Result<String>;
+    /// Missing before 0.1.1.
+    fn replace_when_idle(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn accounts_changed(&self) -> zbus::Result<()>;
     #[zbus(signal)]

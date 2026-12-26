@@ -7,6 +7,8 @@
 //! - `FAKE_AUTOSTART=1` turns starting at login on.
 //! - `FAKE_SAVE_FAILING=1` reports the sessions as unsaved.
 //! - `FAKE_PROXIED=1` reports connections through a proxy.
+//! - `FAKE_VERSION` is the version reported (default Pont's own); `none`
+//!   reports none, as 0.1.0 does.
 //!
 //! Signing in asks for a two-factor code, then any code works; an address
 //! starting with "hv" asks for human verification first.
@@ -180,6 +182,18 @@ impl DaemonFake {
         let _ = DaemonFake::settings_changed(&emitter).await;
     }
     fn quit(&self) {
+        eprintln!("Quit called");
+        std::process::exit(0);
+    }
+    fn get_version(&self) -> zbus::fdo::Result<String> {
+        match std::env::var("FAKE_VERSION").as_deref() {
+            Ok("none") => Err(zbus::fdo::Error::UnknownMethod("No such method".into())),
+            Ok(v) => Ok(v.to_owned()),
+            Err(_) => Ok(env!("CARGO_PKG_VERSION").to_owned()),
+        }
+    }
+    fn replace_when_idle(&self) {
+        eprintln!("ReplaceWhenIdle called");
         std::process::exit(0);
     }
     #[zbus(signal)]

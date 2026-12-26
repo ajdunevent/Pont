@@ -13,7 +13,7 @@ use crate::store;
 use crate::store::Store;
 use crate::sync::{self, Poller, SharedStore};
 use crate::tls;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -437,14 +437,19 @@ async fn save_until_saved<T, F, Fut>(
     // than needed, which is harmless.
     let mut written = 0;
     let mut delay = SAVE_RETRY_FIRST;
+    // Held until the keyring has the latest session, so pontd is not
+    // replaced with a refresh token only in memory.
+    let mut pending = None;
     loop {
         let wanted = *changed.borrow_and_update();
         if wanted == written {
+            pending = None;
             if changed.changed().await.is_err() {
                 return;
             }
             continue;
         }
+        pending.get_or_insert_with(crate::busy::saving);
         let copy = saved.lock().expect("session lock").clone();
         match save(copy).await {
             Ok(()) => {
@@ -853,6 +858,37 @@ pub struct Daemon {
     pub quit: tokio::sync::Notify,
     /// Notified once the saved accounts are loaded.
     pub resumed: tokio::sync::Notify,
+    /// Set once a replacement is under way, so only one starts.
+    pub replacing: std::sync::atomic::AtomicBool,
+    /// The notifications showing: those this pontd posted, and those a
+    /// replaced pontd handed over that this one has not settled yet.
+    pub notes: Mutex<NoteIds>,
+}
+
+/// Notification IDs, kept for handing over to a replacement.
+#[derive(Debug, Default, Clone)]
+pub struct NoteIds {
+    pub posted: Vec<String>,
+    pub inherited: Vec<String>,
+}
+
+impl NoteIds {
+    pub fn all(&self) -> Vec<String> {
+        let mut all = self.posted.clone();
+        all.extend(self.inherited.iter().cloned());
+        all.sort();
+        all.dedup();
+        all
+    }
+}
+
+/// How pontd was started.
+#[derive(Debug, Default)]
+pub struct Start {
+    /// Taking over from a pontd that an update left running.
+    pub replace: bool,
+    /// The notifications that pontd had showing.
+    pub posted: Vec<String>,
 }
 
 /// An unfinished sign-in is abandoned after this long.
@@ -884,6 +920,8 @@ impl Daemon {
             problem: Mutex::new(None),
             quit: tokio::sync::Notify::new(),
             resumed: tokio::sync::Notify::new(),
+            replacing: std::sync::atomic::AtomicBool::new(false),
+            notes: Mutex::new(NoteIds::default()),
         })
     }
 
@@ -1095,6 +1133,8 @@ impl Daemon {
                                 tls: Some(tls),
                             });
                             drop(tokio::spawn(async move {
+                                // Mail apps open a connection for each send.
+                                let _busy = crate::busy::working();
                                 smtp::connection(socket, peer, config).await;
                                 drop(slot);
                             }));
@@ -1402,9 +1442,11 @@ impl smtp::Accounts for Directory {
 /// pontd: serves the saved accounts, if any, and the D-Bus interface the
 /// window uses, until asked to quit or until no account is active and no
 /// window is open.
-pub async fn run(app_version: String) -> Result<()> {
+pub async fn run(app_version: String, start: Start) -> Result<()> {
     let daemon = Daemon::new(app_version);
-    let _bus = match crate::dbus::serve(daemon.clone()).await {
+    daemon.notes.lock().expect("notes lock").inherited = start.posted;
+    let lock = open_lock()?;
+    let _bus = match crate::dbus::serve(daemon.clone(), start.replace).await {
         Ok(connection) => Some(connection),
         Err(e) if e.downcast_ref::<crate::dbus::AlreadyRunning>().is_some() => return Err(e),
         Err(e) => {
@@ -1412,14 +1454,72 @@ pub async fn run(app_version: String) -> Result<()> {
             None
         }
     };
+    // A pontd being replaced has lost the bus name and is shutting down;
+    // its stores, ports and keyring stay its own until it exits.
+    take_lock(&lock).await?;
+    if start.replace {
+        crate::log!("Took over from the pontd an update left running.");
+    }
     daemon.try_resume().await;
     daemon.listen()?;
     tokio::spawn(crate::status::post(daemon.clone()));
+    crate::update::watch(daemon.clone());
     if daemon.accounts().is_empty() && daemon.problem().is_none() {
         crate::log!("No account yet. Add one in the Pont window.");
     }
     daemon.quit.notified().await;
+    daemon.shut_down().await;
+    drop(lock);
     Ok(())
+}
+
+/// Held for pontd's whole life; the kernel releases it on exit, crash or not.
+fn open_lock() -> Result<std::fs::File> {
+    let dir = state_dir();
+    crate::settings::private_dir(&dir)?;
+    let path = dir.join("pontd.lock");
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))
+}
+
+/// How long a replaced pontd may take to exit.
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+
+async fn take_lock(lock: &std::fs::File) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + LOCK_WAIT;
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(crate::dbus::AlreadyRunning.into());
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(e).context("locking pontd.lock"),
+        }
+    }
+}
+
+/// How long quitting waits for sessions to reach the keyring.
+const SAVE_WAIT: Duration = Duration::from_secs(10);
+
+impl Daemon {
+    /// Frees the ports and lets pending sessions reach the keyring before
+    /// pontd exits. Proton replaces the refresh token on every refresh, so
+    /// one left only in memory would end the session.
+    async fn shut_down(&self) {
+        if let Some(listeners) = self.listeners.lock().expect("listeners lock").take() {
+            listeners.abort();
+        }
+        if !crate::busy::saved(SAVE_WAIT).await {
+            crate::log!("Quitting with a session not yet saved to the keyring.");
+        }
+    }
 }
 
 #[cfg(test)]

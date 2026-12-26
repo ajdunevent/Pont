@@ -720,6 +720,7 @@ impl Session {
     }
 
     async fn command(&mut self, command: Command<'static>) -> Result<()> {
+        let _busy = crate::busy::working();
         let tag = command.tag;
         let body = command.body;
         let allowed_before_login = matches!(

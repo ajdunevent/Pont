@@ -145,6 +145,43 @@ where
         .map(drop)
 }
 
+/// Takes over each notification a replaced pontd handed over, once this
+/// pontd knows whether its problem remains: one still wanted counts as
+/// posted, and one no longer wanted is withdrawn.
+async fn settle_inherited(
+    connection: &zbus::Connection,
+    daemon: &Daemon,
+    posted: &mut BTreeMap<String, Note>,
+    wanted: &BTreeMap<String, Note>,
+) {
+    let inherited = daemon.notes.lock().expect("notes lock").inherited.clone();
+    let mut left = Vec::new();
+    for id in inherited {
+        if !known(daemon, &id) {
+            left.push(id);
+        } else if let Some(note) = wanted.get(&id) {
+            posted.insert(id, note.clone());
+        } else if let Err(e) = withdraw(connection, &id).await {
+            crate::log!("Withdrawing the {id} notification failed: {e}");
+        }
+    }
+    daemon.notes.lock().expect("notes lock").inherited = left;
+}
+
+/// Whether the state behind a notification is known yet; an account that
+/// cannot reach Proton has not yet found whether it is still signed in.
+fn known(daemon: &Daemon, id: &str) -> bool {
+    if id == PORTS {
+        return daemon.server_status().state != State::Starting;
+    }
+    daemon
+        .accounts()
+        .into_iter()
+        .find(|a| signed_out_id(a.number()) == id)
+        // An account removed since is settled: its notification goes.
+        .is_none_or(|a| !matches!(a.status().state, State::Starting | State::Retrying))
+}
+
 /// Posts each wanted notification that is new or changed, and withdraws
 /// those whose problem is gone. A problem that starts while the window is
 /// open is left to the window, which shows it; otherwise the pontd that a
@@ -202,10 +239,13 @@ pub async fn post(daemon: Arc<Daemon>) {
     let mut accounts = daemon.watch_accounts();
     let mut server = daemon.watch_server();
     let mut posted = "";
-    // Notifications outlast pontd; a problem still there is posted again.
-    let _ = withdraw(&connection, PORTS).await;
-    for account in daemon.accounts() {
-        let _ = withdraw(&connection, &signed_out_id(account.number())).await;
+    // Notifications outlast pontd; a problem still there is posted again,
+    // except by a replacement, which settles those handed over to it.
+    let inherited = daemon.notes.lock().expect("notes lock").inherited.clone();
+    let mut ids = vec![PORTS.to_owned()];
+    ids.extend(daemon.accounts().iter().map(|a| signed_out_id(a.number())));
+    for id in ids.iter().filter(|id| !inherited.contains(id)) {
+        let _ = withdraw(&connection, id).await;
     }
     let mut notes = BTreeMap::new();
     loop {
@@ -237,7 +277,11 @@ pub async fn post(daemon: Arc<Daemon>) {
         if let Some(note) = ports(&daemon) {
             wanted.insert(PORTS.into(), note);
         }
+        settle_inherited(&connection, &daemon, &mut notes, &wanted).await;
+        let unsettled = daemon.notes.lock().expect("notes lock").inherited.clone();
+        wanted.retain(|id, _| !unsettled.contains(id));
         keep_notes(&connection, &daemon, &mut notes, wanted).await;
+        daemon.notes.lock().expect("notes lock").posted = notes.keys().cloned().collect();
         tokio::select! {
             r = accounts.changed() => if r.is_err() { return },
             r = server.changed() => if r.is_err() { return },

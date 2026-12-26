@@ -3298,7 +3298,7 @@ dependencies = [
 
 [[package]]
 name = "pont"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3317,6 +3317,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rusqlite",
+ "rustix",
  "rustls-platform-verifier",
  "rustls-webpki",
  "serde",

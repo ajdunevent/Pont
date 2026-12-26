@@ -15,6 +15,7 @@ pub async fn initial(client: &Client, store: &SharedStore) -> Result<()> {
     if store.lock().expect("store lock").event_id()?.is_some() {
         return Ok(());
     }
+    let _busy = crate::busy::working();
     store.lock().expect("store lock").reset()?;
     let event_id = client.latest_event_id().await?;
     let labels = client.labels().await?;
@@ -185,6 +186,7 @@ impl Poller {
             return;
         }
         *last = Some(Instant::now());
+        let _busy = crate::busy::working();
         if let Err(e) = apply_events(&self.client, &self.store, self.identity.as_deref()).await {
             crate::log!("Checking Proton for changes failed: {e:#}");
         }

@@ -202,6 +202,12 @@ struct Ui {
     /// Set while the window itself moves between pages, so the "popped"
     /// handler does not cancel a sign-in.
     advancing: Cell<bool>,
+    /// Set once pontd's version is checked, so a window older than pontd
+    /// cannot keep replacing it.
+    version_checked: Cell<bool>,
+    /// Set while an outdated pontd hands over, so its leaving reconnects
+    /// rather than reporting Pont stopped.
+    replacing: Cell<bool>,
 }
 
 fn copy_button(tooltip: &str) -> gtk::Button {
@@ -440,6 +446,8 @@ impl Ui {
             ports: Cell::new((0, 0)),
             filling: Cell::new(false),
             advancing: Cell::new(false),
+            version_checked: Cell::new(false),
+            replacing: Cell::new(false),
         });
         ui.wire(app, &verify_continue, &rows);
         ui
@@ -1255,6 +1263,40 @@ impl Ui {
         *self.proxies.borrow_mut() = Some(proxies.clone());
         self.refresh().await;
         self.follow(&proxies).await;
+        if !self.version_checked.replace(true) {
+            self.replace_outdated(&proxies).await;
+        }
+    }
+
+    /// Has a pontd from an older version, which an update left running,
+    /// hand over to the installed one. pontd 0.1.0 reports no version and
+    /// can only quit, even mid-send; later versions wait until no mail app
+    /// is sending or syncing.
+    async fn replace_outdated(self: &Rc<Self>, p: &Proxies) {
+        let mine = env!("CARGO_PKG_VERSION");
+        let running = match p.daemon.get_version().await.map_err(zbus::fdo::Error::from) {
+            Ok(v) => Some(v),
+            Err(zbus::fdo::Error::UnknownMethod(_)) => None,
+            Err(_) => return,
+        };
+        if running
+            .as_deref()
+            .is_some_and(|v| !pont::update::older(v, mine))
+        {
+            return;
+        }
+        pont::log!(
+            "Replacing pontd {} with {mine}",
+            running.as_deref().unwrap_or("0.1.0")
+        );
+        self.replacing.set(true);
+        let asked = match running {
+            Some(_) => p.daemon.replace_when_idle().await,
+            None => p.daemon.quit().await,
+        };
+        if asked.is_err() {
+            self.replacing.set(false);
+        }
     }
 
     /// Refreshes the window on each of pontd's signals, and notices when
@@ -1301,6 +1343,11 @@ impl Ui {
             let mut owner = owner;
             while let Some(new_owner) = owner.next().await {
                 let Some(ui) = ui.upgrade() else { return };
+                if ui.replacing.replace(false) {
+                    *ui.proxies.borrow_mut() = None;
+                    glib::spawn_future_local(async move { ui.connect().await });
+                    return;
+                }
                 if new_owner.is_none() {
                     *ui.proxies.borrow_mut() = None;
                     ui.connect_failed(
