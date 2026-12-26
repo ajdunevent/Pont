@@ -44,6 +44,18 @@ pub fn store_path(number: u32) -> PathBuf {
     state_dir().join(format!("store-{number}.sqlite"))
 }
 
+/// Whether any account has a store, which outlasts a keyring that cannot be
+/// read yet. A store is made when an account starts and goes with it.
+pub fn has_stores() -> bool {
+    std::fs::read_dir(state_dir()).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("store-") && name.ends_with(".sqlite")
+        })
+    })
+}
+
 #[derive(Default)]
 struct Cached {
     /// Message ID, last use, the built message; least recently used first.
@@ -860,6 +872,8 @@ pub struct Daemon {
     pub resumed: tokio::sync::Notify,
     /// Set once a replacement is under way, so only one starts.
     pub replacing: std::sync::atomic::AtomicBool,
+    /// One load of the saved accounts at a time, and none once one worked.
+    resuming: tokio::sync::Mutex<bool>,
     /// The notifications showing: those this pontd posted, and those a
     /// replaced pontd handed over that this one has not settled yet.
     pub notes: Mutex<NoteIds>,
@@ -921,6 +935,7 @@ impl Daemon {
             quit: tokio::sync::Notify::new(),
             resumed: tokio::sync::Notify::new(),
             replacing: std::sync::atomic::AtomicBool::new(false),
+            resuming: tokio::sync::Mutex::new(false),
             notes: Mutex::new(NoteIds::default()),
         })
     }
@@ -979,15 +994,52 @@ impl Daemon {
     }
 
     /// `resume`, keeping a failure to report through D-Bus.
-    pub async fn try_resume(&self) {
-        let result = self.resume().await;
-        let problem = result.err().map(|e| format!("{e:#}"));
-        if let Some(p) = &problem {
+    /// Returns whether the saved accounts are loaded. A failure is logged
+    /// only when it differs from the last, since retries repeat it.
+    pub async fn try_resume(&self) -> bool {
+        let mut loaded = self.resuming.lock().await;
+        if *loaded {
+            return true;
+        }
+        let problem = self.resume().await.err().map(|e| format!("{e:#}"));
+        *loaded = problem.is_none();
+        let mut current = self.problem.lock().expect("problem lock");
+        if let Some(p) = &problem
+            && current.as_ref() != Some(p)
+        {
             crate::log!("Loading the saved session failed: {p}");
         }
-        *self.problem.lock().expect("problem lock") = problem;
+        if problem.is_none() && current.is_some() {
+            crate::log!("Loaded the saved session.");
+        }
+        *current = problem;
+        drop(current);
         self.accounts_changed.send_modify(|n| *n += 1);
         self.resumed.notify_one();
+        *loaded
+    }
+
+    /// Whether accounts are known from their stores but the keyring holding
+    /// their sessions has not been read yet.
+    pub fn awaiting_keyring(&self) -> bool {
+        self.problem().is_some() && has_stores()
+    }
+
+    /// Tries the keyring again until the accounts load: at login the
+    /// portal's Secret interface can be missing for a few seconds, and the
+    /// keyring may still be locked.
+    async fn keep_resuming(self: Arc<Self>) {
+        for attempt in 0.. {
+            tokio::time::sleep(if attempt < 12 {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_secs(30)
+            })
+            .await;
+            if self.try_resume().await {
+                return;
+            }
+        }
     }
 
     /// Loads the saved accounts and starts serving them.
@@ -1460,7 +1512,13 @@ pub async fn run(app_version: String, start: Start) -> Result<()> {
     if start.replace {
         crate::log!("Took over from the pontd an update left running.");
     }
-    daemon.try_resume().await;
+    // Accounts are known from their stores, so the keyring is read only
+    // when there are some; until it can be read, pontd waits and retries.
+    if !has_stores() {
+        daemon.resumed.notify_one();
+    } else if !daemon.try_resume().await {
+        tokio::spawn(daemon.clone().keep_resuming());
+    }
     daemon.listen()?;
     tokio::spawn(crate::status::post(daemon.clone()));
     crate::update::watch(daemon.clone());

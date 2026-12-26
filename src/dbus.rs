@@ -114,7 +114,7 @@ impl DaemonInterface {
     async fn retry(&self) -> fdo::Result<()> {
         let daemon = self.0.clone();
         on_tokio(&self.1, async move {
-            daemon.try_resume().await;
+            let _ = daemon.try_resume().await;
             Ok(())
         })
         .await
@@ -335,14 +335,15 @@ const WINDOW_NAME: &str = "net.dunevent.Pont";
 
 /// Quits pontd once no account is active and no window is open. pontd
 /// watches the window rather than being told by it, so a crashed window
-/// or an autostart with nothing to serve does not leave it running.
+/// or an autostart with nothing to serve does not leave it running. While
+/// accounts have stores but the keyring fails, it stays for them to load.
 async fn stop_when_unneeded(daemon: Arc<Daemon>, mut owners: fdo::NameOwnerChangedStream) {
     // Started at login, pontd has no window; deciding before the accounts
     // are loaded would see none active and quit at once.
     daemon.resumed.notified().await;
     let mut accounts = daemon.watch_accounts();
     loop {
-        if !daemon.window_open() && !daemon.has_active() {
+        if !daemon.window_open() && !daemon.has_active() && !daemon.awaiting_keyring() {
             daemon.quit.notify_one();
             return;
         }

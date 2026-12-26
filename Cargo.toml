@@ -1,6 +1,6 @@
 [package]
 name = "pont"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 authors = ["Pont Contributors"]
 description = "Proton Mail for IMAP and SMTP mail clients"
