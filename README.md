@@ -58,6 +58,10 @@ Bugs and ideas are welcome in the [issue tracker](https://dev.dunevent.net/aj/Po
 
 Pont is an independent project. It is not made, endorsed, or supported by Proton.
 
+## AI Disclaimer
+
+This project has relied extensively on AI-assisted development, primarily Anthropic's Claude (various models), under human direction and manual testing.
+
 ## License
 
 Pont is free software under the GNU General Public License, version 3 or later. Much of its behavior is ported from Proton Mail Bridge, which is under the same license.
